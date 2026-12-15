@@ -1,13 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { supabase } from '../lib/supabaseClient'
-import type { Role } from '../lib/types'
+import { APP_ROLES, type AppRole } from '../lib/types'
 
 interface AuthUser {
   id: string
   email: string
   name: string
-  role: Role
+  role: AppRole
 }
 
 interface AuthState {
@@ -15,7 +15,7 @@ interface AuthState {
   loading: boolean
   isAdmin: boolean
   signIn: (email: string, password: string) => Promise<string | null>
-  signUp: (email: string, password: string, name: string, role: Role) => Promise<string | null>
+  signUp: (email: string, password: string, name: string) => Promise<string | null>
   resetPassword: (email: string) => Promise<string | null>
   signOut: () => Promise<void>
   refreshRole: () => Promise<void>
@@ -29,10 +29,9 @@ export function useAuth(): AuthState {
   return ctx
 }
 
-const ROLES: Role[] = ['Estate Manager', 'Secretary', 'President', 'Treasurer']
-
-function roleFrom(raw: unknown): Role {
-  return ROLES.includes(raw as Role) ? (raw as Role) : 'Estate Manager'
+// Fail closed: anything unexpected (no profile, read error) means no access.
+function roleFrom(raw: unknown): AppRole {
+  return APP_ROLES.includes(raw as AppRole) ? (raw as AppRole) : 'Pending'
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -40,16 +39,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
 
   const loadProfile = useCallback(async (uid: string, email: string, metaName: string) => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('profiles')
       .select('full_name, role')
       .eq('id', uid)
       .maybeSingle()
+    if (error) console.error('Failed to load profile', error.message)
     return {
       id: uid,
       email,
       name: data?.full_name || metaName || email.split('@')[0],
-      role: roleFrom(data?.role ?? 'Estate Manager'),
+      role: roleFrom(data?.role),
     } satisfies AuthUser
   }, [])
 
@@ -99,12 +99,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     email: string,
     password: string,
     name: string,
-    role: Role,
   ): Promise<string | null> => {
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
       password,
-      options: { data: { name, role } },
+      options: { data: { name } },
     })
     if (error) {
       const msg = error.message

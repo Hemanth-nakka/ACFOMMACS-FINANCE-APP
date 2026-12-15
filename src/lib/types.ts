@@ -22,6 +22,12 @@ export const PAYMENT_MODES = ['NEFT/RTGS', 'IMPS', 'UPI', 'Cheque'] as const
 
 export type Role = 'Estate Manager' | 'Secretary' | 'President' | 'Treasurer'
 
+/** `Pending` = signed up but not yet given a committee role by the President. */
+export type AppRole = Role | 'Pending'
+
+export const COMMITTEE_ROLES: Role[] = ['Estate Manager', 'Secretary', 'President', 'Treasurer']
+export const APP_ROLES: AppRole[] = ['Pending', ...COMMITTEE_ROLES]
+
 export interface RolePerson {
   role: Role
   name: string

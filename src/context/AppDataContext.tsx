@@ -48,7 +48,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     void refresh()
   }, [refresh])
 
-  const role = user?.role ?? 'Estate Manager'
+  // The Gate never renders this provider for Pending users; the database
+  // enforces roles regardless of what the UI shows.
+  const role: Role = user && user.role !== 'Pending' ? user.role : 'Estate Manager'
   const actorName = user?.name ?? 'Unknown'
 
   return (

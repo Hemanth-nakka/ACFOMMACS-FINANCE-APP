@@ -19,21 +19,25 @@ function Row({ label, value }: { label: React.ReactNode; value: React.ReactNode 
 }
 
 function DrawerBody({ invoice, level }: { invoice: Invoice; level: 1 | 2 }) {
-  const { role, actorName, refresh } = useAppData()
+  const { role, refresh } = useAppData()
   const [showReject, setShowReject] = useState(false)
   const [reason, setReason] = useState('')
   const [reasonErr, setReasonErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const [actionErr, setActionErr] = useState('')
 
   const canAct = level === 1 ? role === 'Secretary' : role === 'President'
   const gstinOk = !invoice.vendor_gstin || isValidGSTIN(invoice.vendor_gstin)
 
   const approve = async () => {
     setBusy(true)
+    setActionErr('')
     try {
-      if (level === 1) await store.approveInvoiceL1(invoice, actorName)
-      else await store.approveInvoiceL2(invoice, actorName)
+      if (level === 1) await store.approveInvoiceL1(invoice.id)
+      else await store.approveInvoiceL2(invoice.id)
       await refresh()
+    } catch (e) {
+      setActionErr(e instanceof Error ? e.message : 'Approval failed.')
     } finally {
       setBusy(false)
     }
@@ -45,9 +49,12 @@ function DrawerBody({ invoice, level }: { invoice: Invoice; level: 1 | 2 }) {
       return
     }
     setBusy(true)
+    setActionErr('')
     try {
-      await store.rejectInvoice(invoice, reason.trim(), actorName, level)
+      await store.rejectInvoice(invoice.id, reason.trim())
       await refresh()
+    } catch (e) {
+      setActionErr(e instanceof Error ? e.message : 'Rejection failed.')
     } finally {
       setBusy(false)
     }
@@ -113,6 +120,9 @@ function DrawerBody({ invoice, level }: { invoice: Invoice; level: 1 | 2 }) {
           </ul>
         </div>
 
+        {actionErr && (
+          <p className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-200">{actionErr}</p>
+        )}
         {canAct && (
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             {!showReject ? (
@@ -161,12 +171,12 @@ function DrawerBody({ invoice, level }: { invoice: Invoice; level: 1 | 2 }) {
         )}
         {!canAct && role !== 'Estate Manager' && (
           <p className="rounded-lg bg-slate-100 px-4 py-3 text-center text-xs text-slate-500">
-            Switch to the {level === 1 ? 'Secretary' : 'President'} role (top right) to action this bill.
+            Only the {level === 1 ? 'Secretary' : 'President'} can action this bill.
           </p>
         )}
         {role === 'Estate Manager' && (
           <p className="rounded-lg bg-slate-100 px-4 py-3 text-center text-xs text-slate-500">
-            Estate Managers cannot approve bills. Switch roles (top right) to review.
+            Estate Managers cannot approve bills.
           </p>
         )}
       </div>

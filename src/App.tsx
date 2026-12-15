@@ -10,7 +10,7 @@ import { PaymentDeskView } from './views/PaymentDeskView'
 import { BankReconView } from './views/BankReconView'
 import { LedgerView } from './views/LedgerView'
 import { AdminView } from './views/AdminView'
-import { Loader2 } from 'lucide-react'
+import { Loader2, Clock, RefreshCw, LogOut } from 'lucide-react'
 
 function Inner() {
   const [view, setView] = useState<ViewKey>('dashboard')
@@ -29,6 +29,32 @@ function Inner() {
   )
 }
 
+function PendingAccess() {
+  const { user, refreshRole, signOut } = useAuth()
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-900 p-4">
+      <div className="w-full max-w-md rounded-2xl bg-white p-8 text-center shadow-xl">
+        <Clock size={32} className="mx-auto text-amber-500" />
+        <h1 className="mt-4 text-lg font-semibold text-slate-900">Waiting for access</h1>
+        <p className="mt-2 text-sm text-slate-500">
+          You are signed in as {user?.email}. The President needs to assign your committee role
+          in Admin Settings before you can see invoices.
+        </p>
+        <div className="mt-6 flex justify-center gap-3">
+          <button onClick={() => void refreshRole()}
+            className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
+            <RefreshCw size={15} /> Check again
+          </button>
+          <button onClick={() => void signOut()}
+            className="flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-600 hover:bg-slate-50">
+            <LogOut size={15} /> Sign out
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function Gate() {
   const { user, loading } = useAuth()
   if (loading) {
@@ -39,6 +65,7 @@ function Gate() {
     )
   }
   if (!user) return <LoginScreen />
+  if (user.role === 'Pending') return <PendingAccess />
   return (
     <AppDataProvider key={user.email}>
       <Inner />
