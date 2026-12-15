@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { supabase } from '../lib/supabaseClient'
+import { initialAuthLink, supabase } from '../lib/supabaseClient'
 import { APP_ROLES, type AppRole } from '../lib/types'
 
 interface AuthUser {
@@ -15,13 +15,18 @@ interface AuthState {
   loading: boolean
   isAdmin: boolean
   signIn: (email: string, password: string) => Promise<string | null>
-  signUp: (email: string, password: string, name: string) => Promise<string | null>
+  /** True after arriving from an invite or password-reset link: the user must choose a password. */
+  needsPassword: boolean
+  /** Error carried by an expired or invalid email link, shown on the sign-in screen. */
+  linkError: string | null
+  setPassword: (password: string) => Promise<string | null>
   resetPassword: (email: string) => Promise<string | null>
   signOut: () => Promise<void>
   refreshRole: () => Promise<void>
 }
 
 const Ctx = createContext<AuthState | null>(null)
+const NEEDS_PASSWORD_KEY = 'acf.needsPassword'
 
 export function useAuth(): AuthState {
   const ctx = useContext(Ctx)
@@ -37,6 +42,18 @@ function roleFrom(raw: unknown): AppRole {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [loading, setLoading] = useState(true)
+  // Kept in sessionStorage so a reload on the set-password screen does not skip it.
+  const [needsPassword, setNeedsPasswordState] = useState(
+    initialAuthLink.type !== null || sessionStorage.getItem(NEEDS_PASSWORD_KEY) === '1',
+  )
+  const setNeedsPassword = useCallback((v: boolean) => {
+    if (v) sessionStorage.setItem(NEEDS_PASSWORD_KEY, '1')
+    else sessionStorage.removeItem(NEEDS_PASSWORD_KEY)
+    setNeedsPasswordState(v)
+  }, [])
+  useEffect(() => {
+    if (initialAuthLink.type) sessionStorage.setItem(NEEDS_PASSWORD_KEY, '1')
+  }, [])
 
   const loadProfile = useCallback(async (uid: string, email: string, metaName: string) => {
     const { data, error } = await supabase
@@ -65,7 +82,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     void init()
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') setNeedsPassword(true)
       void (async () => {
         const u = session?.user
         if (u) {
@@ -79,7 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cancelled = true
       void sub.subscription.unsubscribe()
     }
-  }, [loadProfile])
+  }, [loadProfile, setNeedsPassword])
 
   const signIn = async (email: string, password: string): Promise<string | null> => {
     const { data, error } = await supabase.auth.signInWithPassword({
@@ -95,28 +113,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return null
   }
 
-  const signUp = async (
-    email: string,
-    password: string,
-    name: string,
-  ): Promise<string | null> => {
-    const { data, error } = await supabase.auth.signUp({
-      email: email.trim(),
-      password,
-      options: { data: { name } },
-    })
+  const setPassword = async (password: string): Promise<string | null> => {
+    if (password.length < 8) return 'Use at least 8 characters.'
+    const { error } = await supabase.auth.updateUser({ password })
     if (error) {
-      const msg = error.message
-      if (msg.includes('already registered')) return 'An account with this email already exists. Please sign in.'
-      if (msg.includes('at least 6')) return 'Password must be at least 6 characters.'
-      if (msg.toLowerCase().includes('confirm')) return 'Account created! Please confirm via the email we sent, then sign in.'
-      return msg
+      if (error.message.toLowerCase().includes('different from the old')) {
+        return 'Choose a password different from your old one.'
+      }
+      return error.message
     }
-    if (data.user && data.session) {
-      setUser(await loadProfile(data.user.id, data.user.email ?? '', name))
-    } else if (data.user) {
-      return 'Account created! Please confirm via the email we sent, then sign in.'
-    }
+    setNeedsPassword(false)
     return null
   }
 
@@ -133,6 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = async () => {
     await supabase.auth.signOut()
+    setNeedsPassword(false)
     setUser(null)
   }
 
@@ -142,7 +149,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <Ctx.Provider value={{ user, loading, isAdmin: user?.role === 'President', signIn, signUp, resetPassword, signOut, refreshRole }}>
+    <Ctx.Provider value={{ user, loading, isAdmin: user?.role === 'President', needsPassword, linkError: initialAuthLink.error, setPassword, signIn, resetPassword, signOut, refreshRole }}>
       {children}
     </Ctx.Provider>
   )

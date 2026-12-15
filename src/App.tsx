@@ -11,6 +11,7 @@ import { BankReconView } from './views/BankReconView'
 import { LedgerView } from './views/LedgerView'
 import { AdminView } from './views/AdminView'
 import { Loader2, Clock, RefreshCw, LogOut } from 'lucide-react'
+import { SetPasswordScreen } from './views/SetPasswordScreen'
 
 function Inner() {
   const [view, setView] = useState<ViewKey>('dashboard')
@@ -56,7 +57,7 @@ function PendingAccess() {
 }
 
 function Gate() {
-  const { user, loading } = useAuth()
+  const { user, loading, needsPassword } = useAuth()
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-900">
@@ -65,6 +66,7 @@ function Gate() {
     )
   }
   if (!user) return <LoginScreen />
+  if (needsPassword) return <SetPasswordScreen />
   if (user.role === 'Pending') return <PendingAccess />
   return (
     <AppDataProvider key={user.email}>
