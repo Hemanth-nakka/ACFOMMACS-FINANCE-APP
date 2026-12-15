@@ -1,0 +1,52 @@
+# Checks every pull request, and is reused by the production deploy so nothing
+# reaches main's deployment without passing the same gates.
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  app:
+    name: Lint and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - name: Type-check and build
+        run: npm run build
+        env:
+          # Placeholders: CI only proves the bundle builds. Real values come from
+          # Vercel at deploy time and are validated by vite.config.ts.
+          VITE_SUPABASE_URL: https://ci-placeholder.supabase.co
+          VITE_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+
+  database:
+    name: Migrations and DB tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Replay migrations on a throwaway Postgres and run supabase/tests
+        run: |
+          if [ ! -x scripts/test-db.sh ] && [ ! -f scripts/test-db.sh ]; then
+            echo "::notice::scripts/test-db.sh not present yet; skipping DB tests."
+            exit 0
+          fi
+          PG_BIN="$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)"
+          echo "Using $PG_BIN"
+          PG_BIN="$PG_BIN" bash scripts/test-db.sh

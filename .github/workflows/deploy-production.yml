@@ -1,0 +1,126 @@
+# Production release: main -> CI -> migration plan -> human approval ->
+# build -> Supabase migrations -> Vercel production deploy -> smoke test.
+#
+# Vercel's own Git deploys for main are switched off in vercel.json, so this
+# workflow is the only path to production. One-time setup: docs/DEPLOYMENT.md.
+name: Deploy production
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two production releases at once, and never cancel one mid-flight.
+concurrency:
+  group: production-release
+  cancel-in-progress: false
+
+env:
+  SUPABASE_CLI_VERSION: 3.6.0
+  VERCEL_CLI_VERSION: 69.2.0
+  SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+  SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+  SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+  SUPABASE_TELEMETRY_DISABLED: 1
+  DO_NOT_TRACK: 1
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  plan:
+    name: Plan database changes
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check required secrets
+        run: |
+          missing=""
+          for name in SUPABASE_ACCESS_TOKEN SUPABASE_PROJECT_REF SUPABASE_DB_PASSWORD VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing (see docs/DEPLOYMENT.md)"
+            exit 1
+          fi
+      - uses: supabase/setup-cli@v3
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - name: Show migration history and pending migrations
+        run: |
+          {
+            echo "## Production database plan"
+            echo
+            echo '```'
+            supabase migration list --remote="$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+            echo
+            supabase db push --dry-run --remote="$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+            echo '```'
+            echo
+            echo "Approve the **production** deployment to apply these and release the app."
+          } 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Migrate and deploy
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Required reviewers on this environment are the human approval gate.
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL || steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Vercel CLI
+        run: npm install --global "vercel@${VERCEL_CLI_VERSION}"
+      - uses: supabase/setup-cli@v3
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+
+      # Build first: a broken build or missing env var stops the release before
+      # the database is touched, and keeps the migrate-to-live window short.
+      - name: Pull Vercel production settings
+        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+      - name: Build
+        run: vercel build --prod --token="$VERCEL_TOKEN"
+
+      - name: Apply Supabase migrations
+        run: supabase db push --remote="$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD" --yes
+
+      - name: Deploy to Vercel production
+        id: deploy
+        run: |
+          url="$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Deployed: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke test
+        if: ${{ vars.PRODUCTION_URL != '' }}
+        env:
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          for i in 1 2 3 4 5; do
+            if curl -fsS --max-time 15 "$PRODUCTION_URL" | grep -q '<div id="root">'; then
+              echo "Smoke test passed: $PRODUCTION_URL"; exit 0
+            fi
+            sleep $((i * 5))
+          done
+          echo "::error::$PRODUCTION_URL did not serve the app after deploy"
+          exit 1
+
+      - name: Explain a half-finished release
+        if: ${{ failure() && steps.deploy.outcome != 'success' }}
+        run: |
+          echo "::error::Release stopped before the Vercel deploy. If 'Apply Supabase migrations' succeeded, the database is ahead of the live app: fix and re-run this job (migrations already applied are skipped)."
