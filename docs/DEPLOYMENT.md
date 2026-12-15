@@ -6,8 +6,7 @@ Supabase migrations and deploys the app to Vercel production, in that order.
 
 ```
 feature branch ──PR──► CI (lint, type-check, build, DB tests)
-                  ├──► Vercel Preview (Vercel Git integration, staging Supabase)
-                  └──► Staging Supabase migrations (if migrations changed)
+                  └──► Vercel Preview (Vercel Git integration, production Supabase)
 merge to main ──► CI ──► Plan (pending migrations in the run summary)
               ──► YOU APPROVE "production" ──► build ──► supabase db push ──► vercel deploy --prod ──► smoke test
 ```
@@ -16,7 +15,6 @@ merge to main ──► CI ──► Plan (pending migrations in the run summary
 | --- | --- |
 | `.github/workflows/ci.yml` | Lint, type-check and build on every PR; replays all migrations and runs `supabase/tests` on a throwaway Postgres. |
 | `.github/workflows/deploy-production.yml` | The only path to production. Runs on push to `main` or manually. |
-| `.github/workflows/preview-db.yml` | Applies PR migrations to the staging Supabase project. Skips until staging secrets exist. |
 | `vercel.json` | Turns off Vercel's own deploys from `main` (Previews stay on) and sets security headers. |
 | `vite.config.ts` | Fails a build that has no `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`. |
 
@@ -68,20 +66,21 @@ npx supabase@3.6.0 migration repair --status applied 20261214170808 202612150439
 
 Then re-run the workflow (Actions > Deploy production > Run workflow).
 
-### 5. Point Previews at a separate Supabase project (recommended)
+### 5. Give Previews the Supabase settings
 
-Vercel Previews otherwise use whatever Supabase keys are set for the Preview
-environment, which today may be production.
+Previews use the **same Supabase project as production** (decided 2026-12-15).
+In Vercel > Project > Settings > Environment Variables, edit `VITE_SUPABASE_URL`
+and `VITE_SUPABASE_ANON_KEY` and tick **Preview** as well as Production. Without
+them, Preview builds fail on purpose (see `vite.config.ts`).
 
-1. Create a second Supabase project, for example `acfommacs-staging`.
-2. Vercel > Project > Settings > Environment Variables: set `VITE_SUPABASE_URL`
-   and `VITE_SUPABASE_ANON_KEY` for **Preview** to the staging project, and for
-   **Production** to the production project.
-3. GitHub secrets: `STAGING_SUPABASE_PROJECT_REF`, `STAGING_SUPABASE_DB_PASSWORD`.
-4. Run Actions > Staging database > Run workflow once to load the schema.
-
-Staging receives PR migrations before they are merged. If a PR edits a migration
-it already pushed, reset the staging database (Dashboard > Database > Reset) and re-run.
+What this means in practice:
+- Anything you do in a Preview (sign in, upload, approve, pay) changes **real data**.
+  Use Previews to look, not to test workflows end to end.
+- Migrations only run on production after merge and approval. A Preview of a PR
+  that adds a migration runs the new frontend against the **old** schema, so
+  features that need the migration will not work in that Preview.
+- If you later want safe end-to-end testing, add a second Supabase project for
+  Preview and point these two variables at it.
 
 ### 6. Protect `main` (recommended)
 
