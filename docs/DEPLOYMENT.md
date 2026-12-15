@@ -54,15 +54,21 @@ Read the "Production database plan" in the run summary before approving.
 
 ### 4. Baseline the production migration history (once)
 
-The first two migrations were applied by Bolt. If Supabase has no record of them,
-`db push` would try to run them again. The first release's **Plan** job shows the
-history: if the `Remote` column is empty for `20261214170808` and `20261215043948`,
-mark them applied from your machine before approving:
+The first migration (`20261214170808`, invoices / bank lines / audit log) is
+already live in production, applied by Bolt outside the CLI. The second
+(`20261215043948`, `profiles`) is **not**: on 2026-12-15 production answered
+`404` for `/rest/v1/profiles`. So mark only the first as applied, and let the
+pipeline apply the second:
 
 ```bash
-npx supabase@3.6.0 migration repair --status applied 20261214170808 20261215043948 \
+npx supabase@3.6.0 migration repair --status applied 20261214170808 \
   --remote=<project-ref> --password '<db password>'
 ```
+
+Check the Plan job first: if the `Remote` column already lists a version, skip it.
+After the run, `profiles` exists but has no rows for existing users; PR #1's
+migration backfills them as `Pending`, then follow `supabase/README.md` step 4 to
+make yourself President.
 
 Then re-run the workflow (Actions > Deploy production > Run workflow).
 
