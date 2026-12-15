@@ -2,14 +2,14 @@ import { useCallback, useEffect, useState } from 'react'
 import { Users, Loader2, ShieldCheck, RefreshCw } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabaseClient'
-import { ROLE_PEOPLE, type Role } from '../lib/types'
+import { APP_ROLES, type AppRole } from '../lib/types'
 import { formatDate } from '../lib/format'
 
 interface Member {
   id: string
   email: string
   full_name: string
-  role: Role
+  role: AppRole
   created_at: string
 }
 
@@ -39,7 +39,7 @@ export function AdminView() {
     void load()
   }, [load])
 
-  const changeRole = async (member: Member, newRole: Role) => {
+  const changeRole = async (member: Member, newRole: AppRole) => {
     if (newRole === member.role) return
     setSavingId(member.id)
     setMsg(null)
@@ -128,11 +128,11 @@ export function AdminView() {
                       ) : (
                         <select
                           value={m.role}
-                          onChange={(e) => void changeRole(m, e.target.value as Role)}
+                          onChange={(e) => void changeRole(m, e.target.value as AppRole)}
                           className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none"
                         >
-                          {ROLE_PEOPLE.map((p) => (
-                            <option key={p.role} value={p.role}>{p.role}</option>
+                          {APP_ROLES.map((r) => (
+                            <option key={r} value={r}>{r === 'Pending' ? 'Pending (no access)' : r}</option>
                           ))}
                         </select>
                       )}

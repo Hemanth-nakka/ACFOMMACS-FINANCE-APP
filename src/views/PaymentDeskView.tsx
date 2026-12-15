@@ -8,7 +8,7 @@ import { formatINR, formatDate, todayISO } from '../lib/format'
 import * as store from '../services/storageService'
 
 export function PaymentDeskView() {
-  const { invoices, role, actorName, refresh } = useAppData()
+  const { invoices, role, refresh } = useAppData()
   const [selected, setSelected] = useState<Invoice | null>(null)
 
   const ready = invoices.filter((i) => i.status === 'Ready for Payment')
@@ -62,7 +62,7 @@ export function PaymentDeskView() {
                           <button
                             onClick={() => setSelected(inv)}
                             disabled={!treasurer}
-                            title={treasurer ? '' : 'Switch to Treasurer role to record payouts'}
+                            title={treasurer ? '' : 'Only the Treasurer can record payouts'}
                             className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             Execute / Log Payment
@@ -140,7 +140,7 @@ export function PaymentDeskView() {
           invoice={selected}
           onClose={() => setSelected(null)}
           onSave={async (draft) => {
-            await store.recordTreasurerPayment(selected, draft, actorName)
+            await store.recordTreasurerPayment(selected.id, draft)
             await refresh()
             setSelected(null)
           }}

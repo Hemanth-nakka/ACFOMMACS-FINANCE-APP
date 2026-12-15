@@ -34,7 +34,7 @@ const emptyDraft: InvoiceDraft = {
 }
 
 export function UploadView() {
-  const { invoices, actorName, refresh } = useAppData()
+  const { invoices, refresh } = useAppData()
   const [draft, setDraft] = useState<InvoiceDraft>(emptyDraft)
   const [extract, setExtract] = useState<ExtractState>({ kind: 'idle' })
   const [manual, setManual] = useState(false)
@@ -149,20 +149,15 @@ export function UploadView() {
     }
     setSaving(true)
     try {
-      const dup = await store.checkDuplicate(draft.vendor_name, draft.invoice_number)
-      if (dup) {
-        setDupError(
-          `Duplicate blocked: invoice "${draft.invoice_number}" from ${draft.vendor_name} already exists in the system (${dup.status}).`,
-        )
-        setSaving(false)
-        return
-      }
-      await store.createInvoice(draft, actorName)
+      // The database blocks duplicates (vendor + invoice number) atomically.
+      await store.createInvoice(draft)
       await refresh()
       setSaveMsg(`Invoice ${draft.invoice_number} submitted — now Pending L1 approval.`)
       reset()
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'Failed to save invoice.')
+      const msg = e instanceof Error ? e.message : 'Failed to save invoice.'
+      if (msg.startsWith('Duplicate blocked')) setDupError(msg)
+      else setFormError(msg)
     } finally {
       setSaving(false)
     }

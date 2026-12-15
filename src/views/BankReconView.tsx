@@ -33,13 +33,22 @@ function daysBetween(a: string, b: string): number {
   return Math.abs((new Date(a).getTime() - new Date(b).getTime()) / 86400000)
 }
 
+function paidOf(invoice: Invoice): number {
+  return invoice.paid_amount ?? invoice.net_payable
+}
+
+/** Mirrors the database rule in reconcile_invoice: exact amount match only. */
+function amountsMatch(invoice: Invoice, txn: BankTransaction): boolean {
+  return Math.abs(paidOf(invoice) - txn.debit_amount) < 0.005
+}
+
 function vendorMatches(invoice: Invoice, narration: string): boolean {
   const first = invoice.vendor_name.split(/\s+/)[0]?.toUpperCase()
   return !!first && first.length > 3 && narration.toUpperCase().includes(first)
 }
 
 export function BankReconView() {
-  const { invoices, bankTxns, role, actorName, refresh } = useAppData()
+  const { invoices, bankTxns, role, refresh } = useAppData()
   const [showMapper, setShowMapper] = useState(false)
   const [rawRows, setRawRows] = useState<string[][]>([])
   const [mapping, setMapping] = useState<Record<ColKey, number>>({
@@ -49,12 +58,12 @@ export function BankReconView() {
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
   const [selectedTxn, setSelectedTxn] = useState<BankTransaction | null>(null)
   const [busy, setBusy] = useState(false)
+  const [reconErr, setReconErr] = useState<string | null>(null)
 
   const treasurer = role === 'Treasurer'
 
-  const pendingInvoices = invoices.filter(
-    (i) => i.status === 'Paid - Pending Recon' || i.status === 'Ready for Payment',
-  )
+  // Only bills the Treasurer has actually paid can be closed against a bank debit.
+  const pendingInvoices = invoices.filter((i) => i.status === 'Paid - Pending Recon')
   const unmatchedTxns = bankTxns.filter((t) => !t.reconciled)
 
   const suggestions = useMemo<MatchSuggestion[]>(() => {
@@ -111,11 +120,14 @@ export function BankReconView() {
 
   const confirmMatch = async (invoice: Invoice, txn: BankTransaction) => {
     setBusy(true)
+    setReconErr(null)
     try {
-      await store.reconcileAndClose(invoice, txn, actorName)
+      await store.reconcileAndClose(invoice.id, txn.id)
       setSelectedInvoice(null)
       setSelectedTxn(null)
       await refresh()
+    } catch (e) {
+      setReconErr(e instanceof Error ? e.message : 'Reconciliation failed.')
     } finally {
       setBusy(false)
     }
@@ -292,13 +304,19 @@ export function BankReconView() {
         {selectedInvoice && selectedTxn ? (
           <>
             <p className="flex-1 text-sm text-slate-600">
-              Linking <span className="font-semibold">{selectedInvoice.invoice_number}</span> ({formatINR(selectedInvoice.net_payable)})
+              Linking <span className="font-semibold">{selectedInvoice.invoice_number}</span> ({formatINR(paidOf(selectedInvoice))})
               to bank debit <span className="font-semibold">{selectedTxn.utr_ref}</span> ({formatINR(selectedTxn.debit_amount)})
+              {!amountsMatch(selectedInvoice, selectedTxn) && (
+                <span className="block text-xs font-medium text-rose-600">
+                  Amounts differ. Correct the payment amount on the Payment Desk before closing.
+                </span>
+              )}
+              {reconErr && <span className="block text-xs font-medium text-rose-600">{reconErr}</span>}
             </p>
             <button
               onClick={() => void confirmMatch(selectedInvoice, selectedTxn)}
-              disabled={busy || !treasurer}
-              title={treasurer ? '' : 'Switch to Treasurer role to reconcile'}
+              disabled={busy || !treasurer || !amountsMatch(selectedInvoice, selectedTxn)}
+              title={treasurer ? '' : 'Only the Treasurer can reconcile'}
               className="flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
             >
               {busy ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
@@ -313,7 +331,10 @@ export function BankReconView() {
         <button
           onClick={() => {
             const first = suggestions[0]
-            if (first) setSelectedInvoice(first.invoice), setSelectedTxn(first.txn)
+            if (first) {
+              setSelectedInvoice(first.invoice)
+              setSelectedTxn(first.txn)
+            }
           }}
           disabled={suggestions.length === 0}
           className="flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-40"

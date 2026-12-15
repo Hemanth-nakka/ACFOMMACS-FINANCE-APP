@@ -10,7 +10,6 @@ import {
   Settings,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import type { Role } from '../lib/types'
 
 export type ViewKey = 'dashboard' | 'upload' | 'approvals' | 'payments' | 'bank' | 'ledger' | 'admin'
 
@@ -36,7 +35,7 @@ export function Shell({
 }) {
   const { user } = useAuth()
   const name = user?.name ?? 'User'
-  const role: Role = user?.role ?? 'Estate Manager'
+  const role = user?.role
   const NAV = [
     ...BASE_NAV,
     ...(role === 'President'
