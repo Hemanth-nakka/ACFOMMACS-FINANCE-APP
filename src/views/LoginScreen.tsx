@@ -64,7 +64,7 @@ export function LoginScreen() {
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500">
             <Building2 size={28} className="text-white" />
           </div>
-          <h1 className="text-2xl font-semibold text-white">Green Meadows Residents Welfare Society</h1>
+          <h1 className="text-2xl font-semibold text-white">Ambience Courtyard MACS</h1>
           <p className="mt-1 text-sm text-slate-400">Vendor Invoice & Payment Management Portal</p>
         </div>
         <form
