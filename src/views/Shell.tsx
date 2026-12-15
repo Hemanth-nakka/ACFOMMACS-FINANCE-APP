@@ -52,7 +52,7 @@ export function Shell({
             <Building2 size={20} className="text-white" />
           </div>
           <div>
-            <p className="text-sm font-semibold text-white">Green Meadows RWA</p>
+            <p className="text-sm font-semibold text-white">Ambience Courtyard MACS</p>
             <p className="text-xs text-slate-400">Finance Portal</p>
           </div>
         </div>
