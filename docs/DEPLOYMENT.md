@@ -94,6 +94,30 @@ Repo > Settings > Branches > Add rule for `main`: require a pull request and the
 `Lint and build` and `Migrations and DB tests` checks. This stops a direct push
 (including from Bolt) from starting a release that skipped review.
 
+### 7. Member invitations (Admin Settings > Invite)
+
+`api/invite-member.ts` runs as a Vercel Function and needs one server-only secret.
+
+1. Supabase > Project Settings > API Keys: copy the **service_role** key.
+2. Vercel > Project > Settings > Environment Variables: add `SUPABASE_SERVICE_ROLE_KEY`
+   for **Production only**. Never prefix it with `VITE_` (that would put it in the
+   browser bundle). Leaving it off Preview means Preview deployments, which share the
+   production database, cannot create real users; they answer "Invitations are not
+   configured on this deployment".
+3. Optional: `APP_URL` = `https://acfommacs-finance-app-v2.vercel.app` so invite links
+   always return to production. Without it the function uses the calling site's origin.
+4. Supabase > Authentication > URL Configuration: **Site URL** = the production URL,
+   and add it under **Redirect URLs**, otherwise invite links land on the default Site URL.
+5. Supabase > Authentication > Sign In / Providers: turn **off** "Allow new users to sign up".
+   Admin invites keep working; the database also rejects uninvited sign-ups on its own.
+6. Email delivery: Supabase's built-in mailer only delivers to members of your Supabase
+   team and is limited to a few emails per hour. Until you set up custom SMTP
+   (Authentication > Emails > SMTP Settings, e.g. Brevo, Resend, Amazon SES), use
+   **Create invite link** and send the link to the member yourself. This also applies to
+   "Forgot password?" emails.
+
+Locally, `npm run dev` does not serve `/api`. Use `npx vercel dev` to try invites end to end.
+
 ## Everyday flow
 
 1. Work on a branch, open a PR. Wait for CI and check the Vercel Preview link.

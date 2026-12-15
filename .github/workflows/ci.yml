@@ -27,6 +27,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - name: Unit tests
+        run: npm test
       - name: Type-check and build
         run: npm run build
         env:
