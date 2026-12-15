@@ -102,6 +102,17 @@ describe('invite-member handler', () => {
     expect(deps.sendInviteEmail).not.toHaveBeenCalled()
   })
 
+  it('lets Supabase use its Site URL when APP_URL is not set, never the caller origin', async () => {
+    const deps = fakeDeps({ appUrl: vi.fn(() => undefined) })
+    const req = new Request('https://acf-protected-team-url.vercel.app/api/invite-member', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify(invite),
+    })
+    expect((await createHandler(deps)(req)).status).toBe(200)
+    expect(deps.sendInviteEmail).toHaveBeenCalledWith('new@example.com', 'Nita', undefined)
+  })
+
   it('cancels the invitation when sending fails', async () => {
     const deps = fakeDeps({ sendInviteEmail: vi.fn(async () => 'Email address not authorized') })
     const res = await createHandler(deps)(post(invite))

@@ -15,7 +15,8 @@
 // President to share (for example on WhatsApp) and sends no email.
 //
 // Env: SUPABASE_URL (or VITE_SUPABASE_URL), SUPABASE_ANON_KEY (or
-// VITE_SUPABASE_ANON_KEY), SUPABASE_SERVICE_ROLE_KEY, optional APP_URL.
+// VITE_SUPABASE_ANON_KEY), SUPABASE_SERVICE_ROLE_KEY, optional APP_URL
+// (otherwise invite links land on the Supabase Auth Site URL).
 
 import { createClient } from '@supabase/supabase-js'
 
@@ -44,9 +45,14 @@ export interface InviteDeps {
   /** Calls a Postgres function as the caller (RLS and role checks apply). */
   callerRpc(token: string, fn: string, args?: Record<string, unknown>): Promise<RpcResult<unknown>>
   /** Service-role operations. Each returns an error message or null. */
-  sendInviteEmail(email: string, name: string, redirectTo: string): Promise<string | null>
-  createInviteLink(email: string, name: string, redirectTo: string): Promise<{ link?: string; error?: string }>
-  appUrl(request: Request): string
+  sendInviteEmail(email: string, name: string, redirectTo: string | undefined): Promise<string | null>
+  createInviteLink(email: string, name: string, redirectTo: string | undefined): Promise<{ link?: string; error?: string }>
+  /**
+   * Where the invite link lands. undefined = let Supabase use its Site URL.
+   * Never derived from the request: the President may be on a protected
+   * deployment URL (Vercel login wall) that invitees cannot open.
+   */
+  appUrl(): string | undefined
   log(level: 'info' | 'error', msg: string, extra?: Record<string, unknown>): void
 }
 
@@ -102,7 +108,7 @@ export function createHandler(deps: InviteDeps) {
     const callerId = await deps.verifyCaller(token)
     if (!callerId) return json(401, { error: 'Your session has expired. Sign in again.' })
 
-    const redirectTo = deps.appUrl(request)
+    const redirectTo = deps.appUrl()
 
     if (req.action === 'invite') {
       // 1. Record the invitation as the caller. The database enforces President-only.
@@ -157,7 +163,7 @@ async function deliver(
   delivery: Delivery,
   email: string,
   name: string,
-  redirectTo: string,
+  redirectTo: string | undefined,
 ): Promise<{ link?: string; error?: string }> {
   if (delivery === 'email') {
     const error = await deps.sendInviteEmail(email, name, redirectTo)
@@ -216,19 +222,20 @@ function productionDeps(): InviteDeps | string {
       return { data: (data ?? null) as unknown, error: error ? { message: error.message, code: error.code } : null }
     },
     async sendInviteEmail(email, name, redirectTo) {
-      const { error } = await admin.auth.admin.inviteUserByEmail(email, { ...(name ? { data: { name } } : {}), redirectTo })
+      const { error } = await admin.auth.admin.inviteUserByEmail(email, { ...(name ? { data: { name } } : {}), ...(redirectTo ? { redirectTo } : {}) })
       return error ? error.message : null
     },
     async createInviteLink(email, name, redirectTo) {
       const { data, error } = await admin.auth.admin.generateLink({
         type: 'invite',
         email,
-        options: { ...(name ? { data: { name } } : {}), redirectTo },
+        options: { ...(name ? { data: { name } } : {}), ...(redirectTo ? { redirectTo } : {}) },
       })
       return error ? { error: error.message } : { link: data.properties?.action_link }
     },
-    appUrl(request) {
-      return `${env('APP_URL') || new URL(request.url).origin}/`
+    appUrl() {
+      const url = env('APP_URL')
+      return url ? `${url.replace(/\/+$/, '')}/` : undefined
     },
     log(level, msg, extra) {
       const line = JSON.stringify({ fn: 'invite-member', msg, ...extra })

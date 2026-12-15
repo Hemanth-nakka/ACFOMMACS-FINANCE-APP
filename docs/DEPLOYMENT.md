@@ -104,8 +104,10 @@ Repo > Settings > Branches > Add rule for `main`: require a pull request and the
    browser bundle). Leaving it off Preview means Preview deployments, which share the
    production database, cannot create real users; they answer "Invitations are not
    configured on this deployment".
-3. Optional: `APP_URL` = `https://acfommacs-finance-app-v2.vercel.app` so invite links
-   always return to production. Without it the function uses the calling site's origin.
+3. Optional: `APP_URL` = `https://acfommacs-finance-app-v2.vercel.app`. Without it, invite
+   links land on the Supabase **Site URL** (step 4). They never use the address the President
+   happens to be on, because team and deployment URLs (`…-nakkahemanth-9803.vercel.app`)
+   sit behind Vercel's login wall.
 4. Supabase > Authentication > URL Configuration: **Site URL** = the production URL,
    and add it under **Redirect URLs**, otherwise invite links land on the default Site URL.
 5. Supabase > Authentication > Sign In / Providers: turn **off** "Allow new users to sign up".
