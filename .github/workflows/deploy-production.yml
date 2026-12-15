@@ -30,6 +30,11 @@ env:
   SUPABASE_TELEMETRY_DISABLED: 1
   DO_NOT_TRACK: 1
 
+# Explicit bash gives -eo pipefail, so a failing command piped into tee fails the step.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
